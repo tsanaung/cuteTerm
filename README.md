@@ -57,7 +57,7 @@
 
 ### Option 1: Windows Installer (Recommended) ⭐
 
-1. Go to the [Releases](https://github.com/yourusername/cuteTerm/releases) page
+1. Go to the [Releases](https://github.com/tsanaung/cuteTerm/releases) page
 2. Download `cuteTerm_Setup_v1.3.2.exe`
 3. Run the installer and follow the setup wizard
 4. Launch `cuteTerm` from the Desktop shortcut or Start Menu
@@ -70,7 +70,7 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/cuteTerm.git
+git clone https://github.com/tsanaung/cuteTerm.git
 cd cuteTerm
 
 # Install dependencies
