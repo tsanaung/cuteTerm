@@ -619,7 +619,9 @@ class SettingsWindow(QDialog):
             <li><b style='color: {c['green']};'>Pyidaungsu Font Support</b><br><span style='color: {c['comment']};'>မြန်မာစာအတွက် Pyidaungsu font ကို default အဖြစ် သုံးထားသည်</span></li>
         </ul>
         <div style='margin-top: 20px; padding-top: 15px; border-top: 1px solid {c['current_line']}; text-align: center;'>
-            <p style='color: {c['comment']}; font-size: 11px;'>Made with ❤ by ငွေမင်းဌေး DTP Studio</p>
+            <p style='color: {c['fg']}; font-size: 12px; margin-bottom: 5px;'><b>Developed by</b> Tsan Aung</p>
+            <p style='color: {c['comment']}; font-size: 11px; margin-bottom: 15px;'>AI Assistance by Qwen</p>
+            <p style='color: {c['comment']}; font-size: 11px;'>Made with ❤ in Myanmar 🇲🇲</p>
         </div>
         """
         about_text.setHtml(about_html)
