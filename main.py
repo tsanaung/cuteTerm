@@ -3,6 +3,7 @@ import os
 import re
 import json
 import ctypes
+import ctypes.wintypes
 import subprocess
 from pathlib import Path
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
@@ -11,6 +12,17 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QSlider, QGroupBox, QTextBrowser, QTabBar, QStackedWidget, QLineEdit)
 from PyQt5.QtCore import Qt, QProcess, QEvent
 from PyQt5.QtGui import QFont, QColor, QPalette, QTextCursor, QIcon
+
+# ============ Windows Constants for Native Resize ============
+WM_NCHITTEST = 0x0084
+HTLEFT = 10
+HTRIGHT = 11
+HTTOP = 12
+HTTOPLEFT = 13
+HTTOPRIGHT = 14
+HTBOTTOM = 15
+HTBOTTOMLEFT = 16
+HTBOTTOMRIGHT = 17
 
 # ============ Windows DWM Blur API ============
 dwmapi = ctypes.WinDLL("dwmapi")
@@ -80,7 +92,7 @@ COLOR_SCHEMES = {
 }
 
 
-# ============ Custom LineEdit for Shortcuts & Tab Completion ============
+# ============ Custom LineEdit ============
 class TerminalLineEdit(QLineEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -91,18 +103,22 @@ class TerminalLineEdit(QLineEdit):
             modifiers = event.modifiers()
             key = event.key()
 
-            # Tab: Auto-complete
+            if key == Qt.Key_Up:
+                self.parent_term.navigate_history(-1)
+                return True
+            if key == Qt.Key_Down:
+                self.parent_term.navigate_history(1)
+                return True
+
             if key == Qt.Key_Tab:
                 self.auto_complete()
-                return True  # Event handled, prevent focus change
+                return True
 
-            # Ctrl + Shift + C: Copy selected text from output
             if modifiers == (Qt.ControlModifier | Qt.ShiftModifier) and key == Qt.Key_C:
                 if self.parent_term.output.textCursor().hasSelection():
                     self.parent_term.output.copy()
                 return True
 
-            # Ctrl + C: Terminate/Stop running process
             if modifiers == Qt.ControlModifier and key == Qt.Key_C:
                 if self.parent_term.process_running:
                     self.parent_term.stop_process()
@@ -114,13 +130,10 @@ class TerminalLineEdit(QLineEdit):
         text = self.text()
         cursor_pos = self.cursorPosition()
         text_before = text[:cursor_pos]
-        
-        # Split by space to get the current word being typed
         parts = text_before.split(' ')
         current_word = parts[-1]
         
-        if not current_word: 
-            return
+        if not current_word: return
             
         is_first_word = (len(parts) == 1)
         completions = []
@@ -132,23 +145,19 @@ class TerminalLineEdit(QLineEdit):
                 "help", "python", "node", "git", "npm", "pip", "code", "explorer", "powershell",
                 "Get-ChildItem", "Remove-Item", "Copy-Item", "New-Item"
             ]
-            # Case-insensitive matching
             completions = [c for c in commands if c.lower().startswith(current_word.lower())]
         else:
             try:
                 items = os.listdir(self.parent_term.current_dir)
-                # Hide hidden files unless the user explicitly types '.'
                 if not current_word.startswith('.'):
                     items = [i for i in items if not i.startswith('.')]
                 completions = [i for i in items if i.lower().startswith(current_word.lower())]
-            except Exception: 
-                pass
+            except Exception: pass
                 
         if len(completions) == 1:
             new_word = completions[0]
             new_text = ' '.join(parts[:-1] + [new_word])
-            if len(parts) > 1: 
-                new_text += ' '
+            if len(parts) > 1: new_text += ' '
             self.setText(new_text)
             self.setCursorPosition(len(new_text))
         elif len(completions) > 1:
@@ -167,12 +176,9 @@ def translate_to_powershell(cmd):
     base_cmd = match.group(1).lower()
     rest_of_cmd = match.group(2).strip()
 
-    # Fix ls attributes/flags issue
     if base_cmd == 'ls':
         args = rest_of_cmd.split()
-        force = False
-        detailed = False
-        path = None
+        force = False; detailed = False; path = None
         for arg in args:
             if arg.startswith('-'):
                 if 'a' in arg: force = True
@@ -218,6 +224,9 @@ class TerminalWidget(QWidget):
         self.current_dir = cwd
         self.process = QProcess()
         self.process_running = False
+        self.history = []
+        self.history_index = -1
+        
         self._setup_ui()
         self._setup_process()
         self._show_welcome()
@@ -252,7 +261,6 @@ class TerminalWidget(QWidget):
         self.prompt.setStyleSheet(f"QLabel {{ color: {c['green']}; font-size: {font_size}px; font-weight: bold; background: transparent; border: none; font-family: '{font_family}', 'Cascadia Code', 'Consolas', monospace; }}")
         input_layout.addWidget(self.prompt)
 
-        # Use custom TerminalLineEdit
         self.input_field = TerminalLineEdit(self)
         self.input_field.setStyleSheet(f"QLineEdit {{ background-color: transparent; color: {c['fg']}; border: none; font-family: '{font_family}', 'Cascadia Code', 'Consolas', monospace; font-size: {font_size}px; padding: 2px 0px; }} QLineEdit:focus {{ outline: none; }}")
         self.input_field.returnPressed.connect(self.run_command)
@@ -269,7 +277,7 @@ class TerminalWidget(QWidget):
         c = self.dracula
         self.append_html(f"<span style='color:{c['purple']}'>Welcome to cuteTerm</span> - {self.sm.get('color_scheme')} Theme<br>")
         self.append_html(f"<span style='color:{c['cyan']}'>Engine: Bash-to-PowerShell Auto-Translator</span><br>")
-        self.append_html(f"<span style='color:{c['comment']}'>Ctrl+T: New Tab | Ctrl+Shift+N: New Window | Ctrl+C: Stop | Tab: Auto-complete</span><br>Type <b>settings</b> command to access the cuteTerm terminal settings<br>")
+        self.append_html(f"<span style='color:{c['comment']}'>Ctrl+T: New Tab | Ctrl+Shift+N: New Window | Ctrl+C: Stop | Tab: Auto-complete | ↑↓: History</span><br><br>")
         self.update_prompt()
         self.input_field.setFocus()
 
@@ -285,6 +293,17 @@ class TerminalWidget(QWidget):
         self.output.setTextCursor(cursor)
         self.output.ensureCursorVisible()
 
+    def navigate_history(self, direction):
+        if not self.history: return
+        new_index = self.history_index + direction
+        if 0 <= new_index <= len(self.history):
+            self.history_index = new_index
+            if self.history_index < len(self.history):
+                self.input_field.setText(self.history[self.history_index])
+            else:
+                self.input_field.clear()
+            self.input_field.setCursorPosition(len(self.input_field.text()))
+
     def stop_process(self):
         if self.process_running:
             self.process.kill()
@@ -296,6 +315,10 @@ class TerminalWidget(QWidget):
     def run_command(self):
         cmd = self.input_field.text().strip()
         if not cmd: return
+
+        if not self.history or self.history[-1] != cmd:
+            self.history.append(cmd)
+        self.history_index = len(self.history)
 
         c = self.dracula
         dir_name = os.path.basename(self.current_dir)
@@ -325,7 +348,7 @@ class TerminalWidget(QWidget):
 &nbsp;&nbsp;<span style='color:{c['yellow']}'>$VAR</span> -> $env:VAR (Auto-translated)<br>
 &nbsp;&nbsp;<span style='color:{c['yellow']}'>settings</span> -> Open Settings window<br>
 &nbsp;&nbsp;<span style='color:{c['yellow']}'>exit</span> -> Close current tab<br><br>
-<span style='color:{c['comment']}'>Shortcuts: Ctrl+T (New Tab) | Ctrl+Shift+N (New Window) | Ctrl+C (Stop) | Tab (Complete)</span><br><br>
+<span style='color:{c['comment']}'>Shortcuts: Ctrl+T (New Tab) | Ctrl+Shift+N (New Window) | Ctrl+C (Stop) | Tab (Complete) | ↑↓ (History)</span><br><br>
 """
             self.append_html(help_text)
             self.input_field.setEnabled(True); self.input_field.setFocus()
@@ -551,6 +574,7 @@ class SettingsWindow(QDialog):
             ("Ctrl + C", "Terminate/Stop running command"),
             ("Ctrl + Shift + C", "Copy selected text"),
             ("Tab", "Auto-complete command/path"),
+            ("Up / Down Arrow", "Navigate Command History"),
             ("Enter", "Execute command"), ("settings", "Open Settings window"), ("exit", "Close current tab"),
         ]
         for key, desc in shortcuts:
@@ -579,14 +603,15 @@ class SettingsWindow(QDialog):
         about_html = f"""
         <div style='text-align: center; margin-bottom: 20px;'>
             <h2 style='color: {c['purple']}; margin: 0;'>cuteTerm</h2>
-            <p style='color: {c['comment']}; margin: 5px 0;'>Version 1.3.1</p>
-            <p style='color: {c['comment']}; margin: 5px 0;'>by Tsan Aung</p>
+            <p style='color: {c['comment']}; margin: 5px 0;'>Version 1.3.4</p>
+            <p style='color: {c['comment']}; margin: 5px 0;'>by NMH DTP Studio</p>
         </div>
         <h3 style='color: {c['cyan']};'>✨ Features</h3>
         <ul>
             <li><b style='color: {c['green']};'>Inline Tabbed Interface</b><br><span style='color: {c['comment']};'>Tab များကို Title Bar ထဲတွင် Window Control Button များနှင့် တတန်းတည်း ပြသထားသည်</span></li>
             <li><b style='color: {c['green']};'>Bash-to-PowerShell Auto-Translator</b><br><span style='color: {c['comment']};'>Unix commands (ls, rm -rf, touch, grep) ကို Windows PowerShell အဖြစ် အလိုလျှောက် ပြောင်းလဲပေးသည်</span></li>
-            <li><b style='color: {c['green']};'>Tab Auto-Complete</b><br><span style='color: {c['comment']};'>Tab နှိပ်၍ Command နှင့် File/Folder များကို အလိုလျှောက် ဖြည့်စွက်နိုင်သည်</span></li>
+            <li><b style='color: {c['green']};'>Tab Auto-Complete & History</b><br><span style='color: {c['comment']};'>Tab နှိပ်၍ Command ဖြည့်စွက်နိုင်ပြီး ↑↓ Arrow ဖြင့် ယခင် Command များ ပြန်ခေါ်နိုင်သည်</span></li>
+            <li><b style='color: {c['green']};'>Native Window Resize</b><br><span style='color: {c['comment']};'>Windows Native WM_NCHITTEST ကို သုံးထားသဖြင့် Frameless Window ဖြစ်သော်လည်း အနားသတ်များမှ ဆွဲ၍ Window အရွယ်အစား ပြောင်းလဲနိုင်သည်</span></li>
             <li><b style='color: {c['green']};'>Terminal Shortcuts</b><br><span style='color: {c['comment']};'>Ctrl+C (Stop), Ctrl+Shift+C (Copy), Ctrl+T (New Tab)</span></li>
             <li><b style='color: {c['green']};'>Multiple Color Schemes</b><br><span style='color: {c['comment']};'>Dracula, Monokai, Nord, One Dark, Solarized Dark themes များ ပါဝင်သည်</span></li>
             <li><b style='color: {c['green']};'>macOS-style Traffic Light Buttons</b><br><span style='color: {c['comment']};'>အနီ/အဝါ/အစိမ်း စက်ဝိုင်း ၃ လုံးဖြင့် window control</span></li>
@@ -594,7 +619,7 @@ class SettingsWindow(QDialog):
             <li><b style='color: {c['green']};'>Pyidaungsu Font Support</b><br><span style='color: {c['comment']};'>မြန်မာစာအတွက် Pyidaungsu font ကို default အဖြစ် သုံးထားသည်</span></li>
         </ul>
         <div style='margin-top: 20px; padding-top: 15px; border-top: 1px solid {c['current_line']}; text-align: center;'>
-            <p style='color: {c['comment']}; font-size: 11px;'>Made with ❤ by Qwen 3.7 Plus</p>
+            <p style='color: {c['comment']}; font-size: 11px;'>Made with ❤ by ငွေမင်းဌေး DTP Studio</p>
         </div>
         """
         about_text.setHtml(about_html)
@@ -616,7 +641,7 @@ class SettingsWindow(QDialog):
         self.opacity_slider.setValue(80)
 
 
-# ============ Main Terminal Window (Inline Tabs) ============
+# ============ Main Terminal Window ============
 class CuteTerm(QMainWindow):
     MAX_TABS = 10
 
@@ -708,6 +733,35 @@ class CuteTerm(QMainWindow):
         opacity = self.sm.get("bg_opacity")
         bg_alpha = f"rgba(40, 42, 54, {opacity / 100})"
         self.main_widget.setStyleSheet(f"QWidget {{ background-color: {bg_alpha}; border-radius: 10px; border: 1px solid {c['current_line']}; }}")
+
+    # ============ Native Window Resize (WM_NCHITTEST) ============
+    def nativeEvent(self, eventType, message):
+        if eventType == "windows_generic_MSG":
+            msg = ctypes.wintypes.MSG.from_address(message.__int__())
+            if msg.message == WM_NCHITTEST:
+                # Calculate cursor position relative to the window
+                x = (msg.lParam & 0xFFFF) - self.frameGeometry().x()
+                y = ((msg.lParam >> 16) & 0xFFFF) - self.frameGeometry().y()
+                w = self.width()
+                h = self.height()
+                m = 5  # Resize margin (5px)
+
+                if self.isMaximized():
+                    return False, 0
+
+                # Check corners
+                if x < m and y < m: return True, HTTOPLEFT
+                if x > w - m and y < m: return True, HTTOPRIGHT
+                if x < m and y > h - m: return True, HTBOTTOMLEFT
+                if x > w - m and y > h - m: return True, HTBOTTOMRIGHT
+                
+                # Check edges
+                if x < m: return True, HTLEFT
+                if x > w - m: return True, HTRIGHT
+                if y < m: return True, HTTOP
+                if y > h - m: return True, HTBOTTOM
+
+        return super().nativeEvent(eventType, message)
 
     def new_tab(self):
         if self.tab_bar.count() >= self.MAX_TABS:
@@ -812,7 +866,8 @@ class CuteTerm(QMainWindow):
                 if not self.tab_bar.geometry().contains(self.title_bar.mapFrom(self, event.pos())):
                     self.drag_pos = event.globalPos() - self.frameGeometry().topLeft()
                     event.accept()
-                else: self.drag_pos = None
+                else: 
+                    self.drag_pos = None
             else:
                 terminal = self.current_terminal()
                 if terminal: terminal.input_field.setFocus()
@@ -831,36 +886,18 @@ class CuteTerm(QMainWindow):
         else: self.showMaximized()
 
 
-# if __name__ == "__main__":
-#     app = QApplication(sys.argv)
-#     font = QFont("Pyidaungsu", 10)
-#     font.setStyleStrategy(QFont.PreferAntialias)
-#     app.setFont(font)
-#     palette = QPalette()
-#     palette.setColor(QPalette.Window, QColor("#282a36"))
-#     palette.setColor(QPalette.WindowText, QColor("#f8f8f2"))
-#     app.setPalette(palette)
-
-#     window = CuteTerm()
-#     window.show()
-#     sys.exit(app.exec_())
-
-
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     
-    # Icon ကို EXE ထဲကနေ ဒါမှမဟုတ် Folder ထဲကနေ ယူသုံးမယ်
     if getattr(sys, 'frozen', False):
-        # PyInstaller နဲ့ ထုတ်ထားတဲ့ EXE ဖြစ်ရင် EXE ကိုယ်တိုင်ကို Icon အဖြစ် သုံးမယ်
         app.setWindowIcon(QIcon(sys.executable))
     else:
-        # Python နဲ့ တိုက်ရိုက် run နေရင် .ico ဖိုင်ကို သုံးမယ်
-        app.setWindowIcon(QIcon("cuteTerm.ico"))
+        if os.path.exists("cuteTerm.ico"):
+            app.setWindowIcon(QIcon("cuteTerm.ico"))
 
     font = QFont("Pyidaungsu", 10)
     font.setStyleStrategy(QFont.PreferAntialias)
     app.setFont(font)
-    
     palette = QPalette()
     palette.setColor(QPalette.Window, QColor("#282a36"))
     palette.setColor(QPalette.WindowText, QColor("#f8f8f2"))
